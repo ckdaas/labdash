@@ -1,0 +1,13 @@
+[[services]]
+name = "bluetooth"
+label = "Bluetooth"
+
+[[services]]
+name = "cups"
+
+[[services]]
+name = "firewall"
+label = "Firewall"
+
+[[services]]
+name = "docker"
