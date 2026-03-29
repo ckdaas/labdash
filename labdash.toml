@@ -1,13 +1,38 @@
-[[services]]
-name = "bluetooth"
-label = "Bluetooth"
+theme = "light"
+
+[[disks]]
+mount_point = "/"
+label = "Root"
+
+[[disks]]
+mount_point = "/mnt/stor"
+label = "Data"
 
 [[services]]
-name = "cups"
+name = "sonarr"
+label = "Sonarr"
 
 [[services]]
-name = "firewall"
-label = "Firewall"
+name = "radarr"
+label = "Radarr"
 
 [[services]]
-name = "docker"
+name = "prowlarr"
+label = "Prowlarr"
+
+[[services]]
+name = "plex"
+label = "Plex"
+
+[[services]]
+name = "immich-server"
+label = "Immich"
+
+[[services]]
+name = "overseerr"
+label = "Overseerr"
+
+[[services]]
+name = "qbittorrent"
+label = "qBittorrent"
+

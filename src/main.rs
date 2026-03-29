@@ -19,14 +19,59 @@ use sysinfo::Disks;
 
 // --- Config types ---
 
+#[derive(Deserialize, Default, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+struct Palette {
+    border: Color,
+    text_primary: Color,
+    text_secondary: Color,
+    gauge_bg: Color,
+}
+
+impl Theme {
+    fn palette(self) -> Palette {
+        match self {
+            Theme::Dark => Palette {
+                border: Color::Cyan,
+                text_primary: Color::White,
+                text_secondary: Color::DarkGray,
+                gauge_bg: Color::DarkGray,
+            },
+            Theme::Light => Palette {
+                border: Color::Blue,
+                text_primary: Color::Black,
+                text_secondary: Color::Gray,
+                gauge_bg: Color::Gray,
+            },
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Config {
+    #[serde(default)]
     services: Vec<ServiceConfig>,
+    #[serde(default)]
+    disks: Vec<DiskConfig>,
+    #[serde(default)]
+    theme: Theme,
 }
 
 #[derive(Deserialize)]
 struct ServiceConfig {
     name: String,
+    label: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DiskConfig {
+    mount_point: String,
     label: Option<String>,
 }
 
@@ -50,31 +95,33 @@ struct ServiceStatus {
 fn load_config() -> Option<Config> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "labdash.toml".to_string());
     let contents = std::fs::read_to_string(path).ok()?;
-    let config: Config = toml::from_str(&contents).ok()?;
-    if config.services.is_empty() {
-        None
-    } else {
-        Some(config)
-    }
+    toml::from_str(&contents).ok()
 }
 
 // --- Data gathering ---
 
-fn gather_disks() -> Vec<DiskInfo> {
+fn gather_disks(filter: &[DiskConfig]) -> Vec<DiskInfo> {
     let disks = Disks::new_with_refreshed_list();
     disks
         .iter()
         .filter(|d| d.total_space() > 0)
-        .map(|d| {
+        .filter_map(|d| {
+            let mount = d.mount_point().to_string_lossy().to_string();
+            let name = if filter.is_empty() {
+                d.name().to_string_lossy().to_string()
+            } else {
+                let entry = filter.iter().find(|cfg| cfg.mount_point == mount)?;
+                entry.label.clone().unwrap_or_else(|| d.name().to_string_lossy().to_string())
+            };
             let total = d.total_space();
             let available = d.available_space();
-            DiskInfo {
-                name: d.name().to_string_lossy().to_string(),
-                mount_point: d.mount_point().to_string_lossy().to_string(),
+            Some(DiskInfo {
+                name,
+                mount_point: mount,
                 total,
                 used: total.saturating_sub(available),
                 fs_type: d.file_system().to_string_lossy().to_string(),
-            }
+            })
         })
         .collect()
 }
@@ -139,7 +186,7 @@ fn pad_horizontal(area: Rect, pad: u16) -> Rect {
 
 // --- Drawing ---
 
-fn draw(frame: &mut Frame, disks: &[DiskInfo], services: Option<&[ServiceStatus]>) {
+fn draw(frame: &mut Frame, disks: &[DiskInfo], services: Option<&[ServiceStatus]>, palette: &Palette) {
     let area = frame.area();
 
     match services {
@@ -148,21 +195,21 @@ fn draw(frame: &mut Frame, disks: &[DiskInfo], services: Option<&[ServiceStatus]
                 .direction(Direction::Horizontal)
                 .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
                 .split(area);
-            draw_disks(frame, columns[0], disks);
-            draw_services(frame, columns[1], svcs);
+            draw_disks(frame, columns[0], disks, palette);
+            draw_services(frame, columns[1], svcs, palette);
         }
         None => {
-            draw_disks(frame, area, disks);
+            draw_disks(frame, area, disks, palette);
         }
     }
 }
 
-fn draw_disks(frame: &mut Frame, area: Rect, disks: &[DiskInfo]) {
+fn draw_disks(frame: &mut Frame, area: Rect, disks: &[DiskInfo], palette: &Palette) {
     let outer = Block::default()
         .title(" Disk Usage ")
         .title_bottom(Line::from(" q: quit | r: refresh ").centered())
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan))
+        .border_style(Style::default().fg(palette.border))
         .padding(Padding::new(1, 1, 1, 0));
 
     let inner_area = outer.inner(area);
@@ -202,15 +249,15 @@ fn draw_disks(frame: &mut Frame, area: Rect, disks: &[DiskInfo]) {
         let label = Line::from(vec![
             Span::styled(
                 format!(" {} ", display_name),
-                Style::default().fg(Color::White).bold(),
+                Style::default().fg(palette.text_primary).bold(),
             ),
             Span::styled(
                 format!("[{}] ", disk.mount_point),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(palette.text_secondary),
             ),
             Span::styled(
                 format!("({}) ", disk.fs_type),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(palette.text_secondary),
             ),
             Span::styled(
                 format!(
@@ -219,14 +266,14 @@ fn draw_disks(frame: &mut Frame, area: Rect, disks: &[DiskInfo]) {
                     format_bytes(disk.total),
                     pct
                 ),
-                Style::default().fg(Color::White),
+                Style::default().fg(palette.text_primary),
             ),
         ]);
         frame.render_widget(label, rows[i * 3]);
 
         let color = bar_color(ratio);
         let gauge = Gauge::default()
-            .gauge_style(Style::default().fg(color).bg(Color::DarkGray))
+            .gauge_style(Style::default().fg(color).bg(palette.gauge_bg))
             .ratio(ratio_clamped)
             .label(format!("{}%", pct));
 
@@ -234,11 +281,11 @@ fn draw_disks(frame: &mut Frame, area: Rect, disks: &[DiskInfo]) {
     }
 }
 
-fn draw_services(frame: &mut Frame, area: Rect, services: &[ServiceStatus]) {
+fn draw_services(frame: &mut Frame, area: Rect, services: &[ServiceStatus], palette: &Palette) {
     let outer = Block::default()
         .title(" Services ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan))
+        .border_style(Style::default().fg(palette.border))
         .padding(Padding::new(1, 1, 1, 0));
 
     let inner_area = outer.inner(area);
@@ -271,7 +318,7 @@ fn draw_services(frame: &mut Frame, area: Rect, services: &[ServiceStatus]) {
             Span::styled(format!(" {} ", dot), Style::default().fg(color)),
             Span::styled(
                 svc.display_name.clone(),
-                Style::default().fg(Color::White),
+                Style::default().fg(palette.text_primary),
             ),
         ]);
         frame.render_widget(line, rows[i]);
@@ -287,11 +334,13 @@ fn main() -> io::Result<()> {
     io::stdout().execute(EnterAlternateScreen)?;
 
     let mut terminal = Terminal::new(ratatui::backend::CrosstermBackend::new(io::stdout()))?;
-    let mut disks = gather_disks();
+    let disk_filter: &[DiskConfig] = config.as_ref().map(|c| c.disks.as_slice()).unwrap_or(&[]);
+    let palette = config.as_ref().map(|c| c.theme).unwrap_or_default().palette();
+    let mut disks = gather_disks(disk_filter);
     let mut services = config.as_ref().map(|c| gather_services(c));
 
     loop {
-        terminal.draw(|f| draw(f, &disks, services.as_deref()))?;
+        terminal.draw(|f| draw(f, &disks, services.as_deref(), &palette))?;
 
         if event::poll(Duration::from_secs(5))? {
             if let Event::Key(key) = event::read()? {
@@ -299,7 +348,7 @@ fn main() -> io::Result<()> {
                     match key.code {
                         KeyCode::Char('q') | KeyCode::Esc => break,
                         KeyCode::Char('r') => {
-                            disks = gather_disks();
+                            disks = gather_disks(disk_filter);
                             services = config.as_ref().map(|c| gather_services(c));
                         }
                         _ => {}
@@ -307,7 +356,7 @@ fn main() -> io::Result<()> {
                 }
             }
         } else {
-            disks = gather_disks();
+            disks = gather_disks(disk_filter);
             services = config.as_ref().map(|c| gather_services(c));
         }
     }
