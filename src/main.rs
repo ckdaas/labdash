@@ -38,9 +38,9 @@ impl Theme {
     fn palette(self) -> Palette {
         match self {
             Theme::Dark => Palette {
-                border: Color::Cyan,
+                border: Color::LightCyan,
                 text_primary: Color::White,
-                text_secondary: Color::DarkGray,
+                text_secondary: Color::Gray,
                 gauge_bg: Color::DarkGray,
             },
             Theme::Light => Palette {
@@ -167,11 +167,11 @@ fn format_bytes(bytes: u64) -> String {
 
 fn bar_color(ratio: f64) -> Color {
     if ratio >= 0.9 {
-        Color::Red
+        Color::LightRed
     } else if ratio >= 0.7 {
-        Color::Yellow
+        Color::LightYellow
     } else {
-        Color::Green
+        Color::LightGreen
     }
 }
 
@@ -275,7 +275,10 @@ fn draw_disks(frame: &mut Frame, area: Rect, disks: &[DiskInfo], palette: &Palet
         let gauge = Gauge::default()
             .gauge_style(Style::default().fg(color).bg(palette.gauge_bg))
             .ratio(ratio_clamped)
-            .label(format!("{}%", pct));
+            .label(Span::styled(
+                format!("{}%", pct),
+                Style::default().fg(Color::Black).bold(),
+            ));
 
         frame.render_widget(gauge, pad_horizontal(rows[i * 3 + 1], 1));
     }
@@ -309,9 +312,9 @@ fn draw_services(frame: &mut Frame, area: Rect, services: &[ServiceStatus], pale
 
     for (i, svc) in services.iter().enumerate() {
         let (dot, color) = if svc.active {
-            ("●", Color::Green)
+            ("●", Color::LightGreen)
         } else {
-            ("●", Color::Red)
+            ("●", Color::LightRed)
         };
 
         let line = Line::from(vec![
